@@ -8,6 +8,12 @@ from kik_oidc.models import SsoProfile
 
 User = get_user_model()
 
+_USER_CLAIMS = [
+    ("email", "email"),
+    ("given_name", "first_name"),
+    ("family_name", "last_name"),
+]
+
 
 def _username(claims):
     digest = hashlib.md5(
@@ -27,6 +33,50 @@ def update_from_claims(
             changed.append(field)
     if changed:
         obj.save(update_fields=changed)
+
+
+def email_verified(claims) -> bool:
+    """Whether *claims* state that their ``email`` is verified.
+
+    Strict: only the JSON boolean ``true`` or the exact string ``"true"`` (as
+    some providers send it) count. Anything else, a missing claim included,
+    means the address is not verified."""
+    value = claims.get("email_verified")
+    return value is True or value == "true"
+
+
+def _waiting_user(claims):
+    """The account waiting for this identity's first sign-in, or ``None``.
+
+    A hub admin can add someone by e-mail address before they have signed in;
+    Kik-OS then creates a user with that address and an unusable password.
+    That account is linked to an SSO identity at most once, and only when:
+
+    - the provider says the ``email`` claim is verified,
+    - exactly one active user has that address (case-insensitively), and
+    - that user has no SSO profile, no usable password and is not a
+      superuser.
+
+    In every other case a new user is created. The row is locked, so two
+    concurrent first sign-ins cannot both claim it."""
+    email = claims.get("email")
+    if not isinstance(email, str) or not email.strip() or not email_verified(claims):
+        return None
+    candidates = list(
+        User.objects.select_for_update()
+        .filter(email__iexact=email.strip(), is_active=True)
+        .order_by("pk")[:2]
+    )
+    if len(candidates) != 1:
+        return None
+    (user,) = candidates
+    if (
+        user.is_superuser
+        or user.has_usable_password()
+        or SsoProfile.objects.filter(user=user).exists()
+    ):
+        return None
+    return user
 
 
 class SsoAuthenticationBackend:
@@ -51,16 +101,13 @@ class SsoAuthenticationBackend:
                 user = profile.user
                 if not user.is_active:
                     return None
-                update_from_claims(
-                    user,
-                    claims,
-                    [
-                        ("email", "email"),
-                        ("given_name", "first_name"),
-                        ("family_name", "last_name"),
-                    ],
-                )
+                update_from_claims(user, claims, _USER_CLAIMS)
                 update_from_claims(profile, claims, [("name", "fullname")])
+            elif (user := _waiting_user(claims)) is not None:
+                update_from_claims(user, claims, _USER_CLAIMS)
+                SsoProfile.objects.create(
+                    user=user, iss=iss, sub=sub, fullname=claims.get("name") or ""
+                )
             else:
                 user = User(
                     username=_username(claims),
