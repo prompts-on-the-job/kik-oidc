@@ -27,7 +27,21 @@ built-in users and database-backed sessions.
 - `kik_oidc.auth.SsoAuthenticationBackend` finds users by the unique
   `(iss, sub)` identity. It creates users with unusable passwords and updates
   non-empty profile claims on returning logins. Never key an identity by
-  email address or preferred username.
+  email address or preferred username: once an `SsoProfile` exists, only
+  `(iss, sub)` finds the user.
+- The one exception is the first sign-in of an identity, which may link a
+  waiting account instead of creating a user. A hub admin can add someone
+  by email address in Kik-OS's Admin app before they have signed in; that
+  creates a user with that address, an unusable password and an accepted
+  membership. When no `SsoProfile` matches `(iss, sub)`, the backend
+  attaches the new profile to that user only if all of these hold:
+  `email_verified` is the boolean `true` or the exact string `"true"`
+  (anything else, a missing claim included, is unverified); exactly one
+  active user has the `email` claim's address, compared case-insensitively;
+  and that user has no `SsoProfile`, no usable password and is not a
+  superuser. Otherwise a new user is created. The link happens once: the
+  profile then identifies the user by `(iss, sub)` alone. Do not loosen
+  these conditions, and do not use email to find a user in any other case.
 - `kik_oidc.hubs.ensure_hub` checks the `organization` claim, hub state and
   membership. It may create and provision hubs only in schema-tenancy mode
   and only while `OIDC_CREATE_HUBS` is true (the default); single-hub

@@ -155,6 +155,7 @@ UserInfo claim; it is not supplied by all providers by default.
 | `iss`, `sub` | Stable OIDC identity |
 | `organization` | Kik-OS hub slug, as a plain string |
 | `email` | User email address |
+| `email_verified` | Whether `email` may link a waiting account |
 | `given_name`, `family_name` | User first and last name |
 | `name` | SSO profile full name |
 
@@ -165,6 +166,26 @@ A user is identified by the unique `(iss, sub)` pair, not by username or
 email address. New users receive an unusable password and a deterministic
 OIDC username derived from the issuer and subject. Returning users have
 non-empty changed profile claims updated.
+
+### Linking an account added before the first sign-in
+
+A Kik-OS hub admin can add someone by email address before they have signed
+in. Kik-OS then creates a waiting account with that address, an unusable
+password and an accepted membership. At that person's first SSO sign-in,
+when no account has their `(iss, sub)` yet, the new identity is linked to
+the waiting account instead of creating a new user, so the membership and
+its role apply to the account they use. This only happens when:
+
+- the `email_verified` claim is the boolean `true`, or the exact string
+  `"true"`; any other value, or no claim, counts as unverified,
+- exactly one active user has the address in the `email` claim, compared
+  case-insensitively, and
+- that user has no SSO identity yet, has no usable password and is not a
+  superuser.
+
+In every other case a new user is created as above. The linked account
+keeps its username, and its email and names are updated from the claims.
+After the link, the account is found by `(iss, sub)` only.
 
 ## Hubs and memberships
 
