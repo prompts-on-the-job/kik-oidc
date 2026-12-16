@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/simplonbv/kik-oidc/compare/v0.4.0...v0.5.0) (2026-12-16)
+
+
+### Features
+
+* link a waiting account at the first SSO sign-in ([#21](https://github.com/simplonbv/kik-oidc/issues/21)) ([b342e3d](https://github.com/simplonbv/kik-oidc/commit/b342e3de80aec863672c327876d88a02e3b3003e))
+
 ## [0.4.0](https://github.com/simplonbv/kik-oidc/compare/v0.3.0...v0.4.0) (2026-12-09)
 
 
