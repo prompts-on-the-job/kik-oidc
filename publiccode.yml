@@ -1,6 +1,6 @@
 publiccodeYmlVersion: "0.4"
 name: kik-prompts
-url: "https://github.com/simplonbv/kik-oidc"
+url: "https://github.com/prompts-on-the-job/kik-oidc"
 platforms:
   - web
 categories:
