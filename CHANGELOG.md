@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.1](https://github.com/prompts-on-the-job/kik-oidc/compare/v0.5.0...v0.5.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* link waiting accounts only within their own organization ([#24](https://github.com/prompts-on-the-job/kik-oidc/issues/24)) ([0276342](https://github.com/prompts-on-the-job/kik-oidc/commit/0276342d2827205d7058b6357eaa4193d7779128))
+
 ## [0.5.0](https://github.com/prompts-on-the-job/kik-oidc/compare/v0.4.0...v0.5.0) (2026-12-16)
 
 
