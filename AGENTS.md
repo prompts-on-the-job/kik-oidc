@@ -38,10 +38,18 @@ built-in users and database-backed sessions.
   `email_verified` is the boolean `true` or the exact string `"true"`
   (anything else, a missing claim included, is unverified); exactly one
   active user has the `email` claim's address, compared case-insensitively;
-  and that user has no `SsoProfile`, no usable password and is not a
-  superuser. Otherwise a new user is created. The link happens once: the
-  profile then identifies the user by `(iss, sub)` alone. Do not loosen
-  these conditions, and do not use email to find a user in any other case.
+  that user has no `SsoProfile`, no usable password and is not a superuser;
+  and that user already has an accepted membership of the hub named by the
+  `organization` claim. The last condition keeps one organization's identity
+  provider from claiming another's accounts by asserting their addresses; a
+  missing or invalid claim never links. Otherwise a new user is created. The
+  link happens once: the profile then identifies the user by `(iss, sub)`
+  alone. Do not loosen these conditions, and do not use email to find a user
+  in any other case.
+- A refused sign-in stores nothing. When `ensure_hub` returns `False`, the
+  backend rolls back its own atomic block before returning `None`, so no
+  user, `SsoProfile` or claim update remains and a waiting account is not
+  used up. Keep this when adding another reason to refuse.
 - `kik_oidc.hubs.ensure_hub` checks the `organization` claim, hub state and
   membership. It may create and provision hubs only in schema-tenancy mode
   and only while `OIDC_CREATE_HUBS` is true (the default); single-hub

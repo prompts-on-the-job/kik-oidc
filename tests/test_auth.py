@@ -3,11 +3,13 @@ from hashlib import md5
 import pytest
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
+from kik_os import people
 from kik_os.people.models import Hub, Membership
 
+from kik_oidc.auth import SsoAuthenticationBackend
 from kik_oidc.models import OidcCredential, SsoProfile
 
-from .conftest import ISSUER, login, logout
+from .conftest import CLAIMS, ISSUER, login, logout
 
 User = get_user_model()
 
@@ -288,3 +290,112 @@ def test_inactive_duplicate_does_not_block_link(client, hub):
     assert login(client, claims={"email_verified": True}).status_code == 302
 
     assert _sso_users().get().pk == active.pk
+
+
+def test_other_organization_does_not_link(client, hub):
+    waiting = waiting_user(hub, role=Membership.ROLE_ADMIN)
+    utrecht = Hub.objects.create(name="Utrecht", slug="utrecht")
+
+    response = login(client, claims={"email_verified": True, "organization": "utrecht"})
+
+    assert response.status_code == 302
+    user = _sso_users().get()
+    assert user.pk != waiting.pk
+    assert not SsoProfile.objects.filter(user=waiting).exists()
+    assert not people.is_member(user, hub)
+    assert not people.is_admin(user, hub)
+    membership = Membership.objects.get(user=user)
+    assert membership.hub == utrecht
+    assert membership.role == Membership.ROLE_MEMBER
+    assert people.is_admin(waiting, hub)
+
+
+def test_waiting_account_links_for_any_of_its_hubs(client, hub):
+    waiting = waiting_user(hub, role=Membership.ROLE_ADMIN)
+    utrecht = Hub.objects.create(name="Utrecht", slug="utrecht")
+    Membership.objects.create(user=waiting, hub=utrecht)
+
+    response = login(client, claims={"email_verified": True, "organization": "utrecht"})
+
+    assert response.status_code == 302
+    assert _sso_users().get().pk == waiting.pk
+    assert people.is_admin(waiting, hub)
+
+
+@pytest.mark.parametrize("state", [Membership.STATE_PENDING, Membership.STATE_INACTIVE])
+def test_membership_that_is_not_accepted_does_not_link(client, hub, state):
+    waiting = waiting_user(hub)
+    Membership.objects.update(state=state)
+
+    assert login(client, claims={"email_verified": True}).status_code == 302
+
+    assert _sso_users().get().pk != waiting.pk
+    assert Membership.objects.get(user=waiting).state == state
+
+
+@pytest.mark.parametrize(
+    "organization", [None, "", "Leiden", "lei\0den", 42, ["leiden"], {"leiden": {}}]
+)
+def test_refused_first_login_keeps_account_waiting(client, hub, organization):
+    waiting = waiting_user(hub, role=Membership.ROLE_ADMIN)
+
+    response = login(
+        client, claims={"email_verified": True, "organization": organization}
+    )
+
+    assert response.status_code == 403
+    assert "_auth_user_id" not in client.session
+    assert User.objects.get().pk == waiting.pk
+    assert User.objects.get().first_name == ""
+    assert not SsoProfile.objects.exists()
+    assert Membership.objects.get().user_id == waiting.pk
+
+    response = login(
+        client,
+        claims={"sub": "subject-2", "email_verified": True},
+        token_extra={"userinfo": {"iss": ISSUER, "sub": "subject-2"}},
+    )
+
+    assert response.status_code == 302
+    assert User.objects.get().pk == waiting.pk
+    assert SsoProfile.objects.get().sub == "subject-2"
+    assert people.is_admin(waiting, hub)
+
+
+def test_refused_returning_user_is_unchanged(client, hub):
+    login(client)
+    logout(client)
+
+    response = login(
+        client,
+        claims={"organization": None, "email": "new@example.org", "name": "Changed"},
+    )
+
+    assert response.status_code == 403
+    assert "_auth_user_id" not in client.session
+    assert User.objects.get().email == "p@example.org"
+    assert SsoProfile.objects.get().fullname == "Person"
+    assert Membership.objects.get().state == Membership.STATE_ACCEPTED
+
+    assert login(client).status_code == 302
+
+
+@pytest.mark.django_db(transaction=True)
+def test_refusal_without_outer_transaction_stores_nothing(hub):
+    claims = {**CLAIMS, "iss": ISSUER, "organization": None}
+
+    assert SsoAuthenticationBackend().authenticate(None, claims=claims) is None
+
+    assert not User.objects.exists()
+    assert not SsoProfile.objects.exists()
+
+
+def test_refusal_leaves_outer_transaction_usable(hub):
+    claims = {**CLAIMS, "iss": ISSUER, "organization": None}
+
+    with transaction.atomic():
+        User.objects.create(username="before")
+        assert SsoAuthenticationBackend().authenticate(None, claims=claims) is None
+        User.objects.create(username="after")
+
+    assert set(User.objects.values_list("username", flat=True)) == {"before", "after"}
