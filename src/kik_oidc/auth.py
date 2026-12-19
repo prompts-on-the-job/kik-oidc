@@ -3,7 +3,7 @@ import hashlib
 from django.contrib.auth import get_user_model
 from django.db import models, transaction
 
-from kik_oidc.hubs import ensure_hub
+from kik_oidc.hubs import ensure_hub, is_accepted_member
 from kik_oidc.models import SsoProfile
 
 User = get_user_model()
@@ -53,9 +53,13 @@ def _waiting_user(claims):
     That account is linked to an SSO identity at most once, and only when:
 
     - the provider says the ``email`` claim is verified,
-    - exactly one active user has that address (case-insensitively), and
+    - exactly one active user has that address (case-insensitively),
     - that user has no SSO profile, no usable password and is not a
-      superuser.
+      superuser, and
+    - that user already is an accepted member of the hub named by the
+      ``organization`` claim. Organizations can have their own identity
+      provider, and one must not be able to claim another's accounts by
+      asserting their addresses.
 
     In every other case a new user is created. The row is locked, so two
     concurrent first sign-ins cannot both claim it."""
@@ -74,6 +78,7 @@ def _waiting_user(claims):
         user.is_superuser
         or user.has_usable_password()
         or SsoProfile.objects.filter(user=user).exists()
+        or not is_accepted_member(user, claims.get("organization"))
     ):
         return None
     return user
@@ -120,7 +125,13 @@ class SsoAuthenticationBackend:
                 SsoProfile.objects.create(
                     user=user, iss=iss, sub=sub, fullname=claims.get("name") or ""
                 )
-            return user if ensure_hub(user, claims.get("organization")) else None
+            if not ensure_hub(user, claims.get("organization")):
+                # A refused sign-in stores nothing: a user or link left behind
+                # would use up the waiting account. This undoes the innermost
+                # atomic block only, so a caller's transaction stays usable.
+                transaction.set_rollback(True)
+                return None
+            return user
 
     def get_user(self, user_id):
         return User.objects.filter(pk=user_id).first()

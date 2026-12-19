@@ -51,6 +51,15 @@ def _valid(organization):
     return True
 
 
+def is_accepted_member(user, organization):
+    """Whether *user* already has an accepted membership of the active hub
+    named by *organization*, the value of an ``organization`` claim.
+
+    Only looks; unlike :func:`ensure_hub` it creates nothing. ``False`` for an
+    unusable *organization* (missing, not a string, not a valid hub slug)."""
+    return _valid(organization) and people.is_member(user, people.hub(organization))
+
+
 def _hub_lock(hub):
     with _locks_guard:
         return _locks.setdefault(hub.pk, threading.Lock())

@@ -179,13 +179,20 @@ its role apply to the account they use. This only happens when:
 - the `email_verified` claim is the boolean `true`, or the exact string
   `"true"`; any other value, or no claim, counts as unverified,
 - exactly one active user has the address in the `email` claim, compared
-  case-insensitively, and
+  case-insensitively,
 - that user has no SSO identity yet, has no usable password and is not a
-  superuser.
+  superuser, and
+- that user already has an accepted membership of the hub named by the
+  `organization` claim, so a sign-in for one organization never takes over
+  an account waiting in another.
 
 In every other case a new user is created as above. The linked account
 keeps its username, and its email and names are updated from the claims.
 After the link, the account is found by `(iss, sub)` only.
+
+A refused sign-in stores nothing: no user, no link and no changed profile
+claims. A waiting account therefore stays available for a later, valid first
+sign-in.
 
 ## Hubs and memberships
 
