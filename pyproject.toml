@@ -1,6 +1,6 @@
 [project]
 name = "kik-oidc"
-version = "0.5.0"
+version = "0.5.1"
 description = "Reusable Django OIDC authentication app using Authlib"
 license = "EUPL-1.2"
 readme = "README.md"
