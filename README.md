@@ -318,8 +318,11 @@ key set (`jwks_uri` in the `oidc` client's discovery metadata), and have:
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `OIDC_API_AUDIENCE` | none: required | Audience the token must have; unset or empty raises `ImproperlyConfigured` |
+| `OIDC_API_AUDIENCE` | required | Audience the token must have |
 | `OIDC_API_SCOPE` | `"prompt:write"` | Scope the token must have |
+
+`OIDC_API_AUDIENCE` has no default: unset or empty, every request raises
+`ImproperlyConfigured`, so a forgotten setting cannot go unnoticed.
 
 The verified token claims go through `SsoAuthenticationBackend`, the code
 path of a web sign-in: the first request of someone who never visited the
