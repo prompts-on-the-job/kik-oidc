@@ -9,10 +9,15 @@ user in and creates no session."""
 import logging
 import threading
 import time
+from typing import Any, NoReturn
 
+from authlib.integrations.django_client import DjangoOAuth2App
 from django.conf import settings
-from django.core.exceptions import PermissionDenied
+from django.contrib.auth.models import AbstractUser
+from django.core.exceptions import ImproperlyConfigured, PermissionDenied
 from django.db import transaction
+from django.db.models import Model
+from django.http import HttpRequest
 from joserfc import jwt
 from joserfc.errors import InvalidKeyIdError, JoseError
 from joserfc.jwk import KeySet
@@ -57,7 +62,7 @@ class Unauthorized(Exception):
     status_code = 401
     error = "invalid_token"
 
-    def __init__(self, reason):
+    def __init__(self, reason: str) -> None:
         super().__init__(reason)
         self.reason = reason
 
@@ -72,7 +77,7 @@ class Forbidden(PermissionDenied):
 
     status_code = 403
 
-    def __init__(self, reason, error=None):
+    def __init__(self, reason: str, error: str | None = None) -> None:
         super().__init__(reason)
         self.reason = reason
         self.error = error
@@ -84,32 +89,39 @@ class Secret:
 
     __slots__ = ("_value",)
 
-    def __init__(self, value):
+    def __init__(self, value: str) -> None:
         self._value = value
 
-    def expose(self):
+    def expose(self) -> str:
         return self._value
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "Secret('**********')"
 
     __str__ = __repr__
 
-    def __reduce__(self):
+    def __reduce__(self) -> NoReturn:
         raise TypeError("a Secret cannot be pickled")
 
 
-def audience():
-    """The audience a token must have (``OIDC_API_AUDIENCE``)."""
-    return getattr(settings, "OIDC_API_AUDIENCE", "potj-web-api")
+def audience() -> str:
+    """The audience a token must have (``OIDC_API_AUDIENCE``). There is no
+    default: a missing setting would otherwise go unnoticed, and accept
+    tokens for an audience nobody chose."""
+    value = getattr(settings, "OIDC_API_AUDIENCE", None)
+    if not isinstance(value, str) or not value:
+        raise ImproperlyConfigured(
+            "Set OIDC_API_AUDIENCE to the audience API tokens must have."
+        )
+    return value
 
 
-def scope():
+def scope() -> str:
     """The scope a token must have (``OIDC_API_SCOPE``)."""
     return getattr(settings, "OIDC_API_SCOPE", "prompt:write")
 
 
-def _bearer_token(request):
+def _bearer_token(request: HttpRequest) -> Secret:
     header = request.headers.get("Authorization", "")
     if not header:
         raise Unauthorized("missing bearer token")
@@ -119,7 +131,7 @@ def _bearer_token(request):
     return Secret(parts[1])
 
 
-def _may_refetch():
+def _may_refetch() -> bool:
     global _last_refetch
     with _refetch_lock:
         now = time.monotonic()
@@ -129,7 +141,7 @@ def _may_refetch():
         return True
 
 
-def _decode(client, token):
+def _decode(client: DjangoOAuth2App, token: Secret) -> dict[str, Any]:
     """Verify *token*'s signature against the provider's key set and return
     its claims, refetching the key set once when its key id is unknown (the
     provider rotated its keys)."""
@@ -149,13 +161,15 @@ def _decode(client, token):
         ).claims
 
 
-def verify(token):
+def verify(token: Secret) -> dict[str, Any]:
     """The verified claims of the access token *token* (a :class:`Secret`).
 
     Checks the signature, ``iss`` against the provider's issuer, ``exp``,
     that ``aud`` contains :func:`audience` and that ``scope`` contains
     :func:`scope`. Raises :class:`Unauthorized` or :class:`Forbidden`.
     Provider errors (metadata or key set unavailable) propagate."""
+    # First, so a missing setting shows on any token, not only a good one.
+    required_audience = audience()
     client = oauth.create_client("oidc")
     metadata = client.load_server_metadata()
     try:
@@ -168,7 +182,7 @@ def verify(token):
         iss={"essential": True, "value": metadata["issuer"]},
         sub={"essential": True},
         exp={"essential": True},
-        aud={"essential": True, "value": audience()},
+        aud={"essential": True, "value": required_audience},
     )
     try:
         registry.validate(claims)
@@ -193,7 +207,7 @@ def verify(token):
     return claims
 
 
-def authenticate(request):
+def authenticate(request: HttpRequest) -> tuple[AbstractUser, Model]:
     """The ``(user, hub)`` that *request*'s bearer token belongs to.
 
     The verified claims go through

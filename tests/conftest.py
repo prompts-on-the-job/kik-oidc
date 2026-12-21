@@ -1,14 +1,17 @@
 import time
+from collections.abc import Iterator
 from datetime import timedelta
-from unittest.mock import patch
+from typing import Any
+from unittest.mock import MagicMock, patch
 
 import pytest
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import AbstractUser
 from django.http import HttpResponse
 from django.urls import reverse
 from django.utils import timezone
 from joserfc import jwt
-from joserfc.jwk import KeySet, RSAKey
+from joserfc.jwk import KeySet, KeySetSerialization, RSAKey
 from kik_os.people.models import Hub, Membership
 
 from kik_oidc import bearer, oauth
@@ -78,7 +81,9 @@ def expire_credential(**fields):
     )
 
 
-def waiting_user(hub, email="p@example.org", role=None, **fields):
+def waiting_user(
+    hub: Hub, email: str = "p@example.org", role: str | None = None, **fields: Any
+) -> AbstractUser:
     """An account as Kik-OS's Admin app creates it for someone who has not
     signed in yet: username and email set to the address, an unusable
     password and an accepted membership."""
@@ -98,29 +103,31 @@ class FakeApiProvider:
     """The provider as an API sees it: discovery metadata with a ``jwks_uri``
     and a key set, plus a local RSA key that signs access tokens."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.key = RSAKey.generate_key(2048, parameters={"kid": "key-1"})
-        self._cached = None
-        self.fetch_jwk_set = None
+        self._cached: KeySetSerialization | None = None
+        # The mock of the client's fetch_jwk_set, set by the api_provider
+        # fixture.
+        self.fetch_jwk_set = MagicMock()
 
-    def metadata(self):
+    def metadata(self) -> dict[str, str]:
         return {
             "issuer": ISSUER,
             "jwks_uri": ISSUER + "/certs",
         }
 
-    def jwks(self, force=False):
+    def jwks(self, force: bool = False) -> KeySetSerialization:
         """Like Authlib's ``fetch_jwk_set``: the key set fetched first, until
         a forced fetch gets the one the provider publishes now."""
         if force or self._cached is None:
             self._cached = KeySet([self.key]).as_dict(private=False)
         return self._cached
 
-    def rotate(self, kid="key-2"):
+    def rotate(self, kid: str = "key-2") -> None:
         """Sign with, and publish only, a new key."""
         self.key = RSAKey.generate_key(2048, parameters={"kid": kid})
 
-    def claims(self, **claims):
+    def claims(self, **claims: Any) -> dict[str, Any]:
         now = int(time.time())
         return {
             **CLAIMS,
@@ -133,7 +140,12 @@ class FakeApiProvider:
             **claims,
         }
 
-    def token(self, key=None, header=None, **claims):
+    def token(
+        self,
+        key: RSAKey | None = None,
+        header: dict[str, Any] | None = None,
+        **claims: Any,
+    ) -> str:
         """An access token with the default claims, updated with *claims*;
         a claim given as ``None`` is left out."""
         key = key or self.key
@@ -144,7 +156,7 @@ class FakeApiProvider:
 
 
 @pytest.fixture
-def api_provider():
+def api_provider() -> Iterator[FakeApiProvider]:
     """A fake provider for bearer tokens. ``fetch_jwk_set`` is a mock, so tests
     can see when the key set is (re)fetched."""
     provider = FakeApiProvider()

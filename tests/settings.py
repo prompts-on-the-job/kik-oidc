@@ -39,6 +39,8 @@ MIDDLEWARE.insert(
     "kik_oidc.middleware.OidcSessionMiddleware",
 )
 ROOT_URLCONF = "tests.urls"
+# kik_oidc.bearer requires it; there is no default.
+OIDC_API_AUDIENCE = "potj-web-api"
 if os.environ.get("KIK_TEST_SQLITE") or not os.environ.get("KIK_DATABASE_NAME"):
     DATABASES = {
         "default": {

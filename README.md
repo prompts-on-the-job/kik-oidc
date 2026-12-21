@@ -318,7 +318,7 @@ key set (`jwks_uri` in the `oidc` client's discovery metadata), and have:
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `OIDC_API_AUDIENCE` | `"potj-web-api"` | Audience the token must have |
+| `OIDC_API_AUDIENCE` | none: required | Audience the token must have; unset or empty raises `ImproperlyConfigured` |
 | `OIDC_API_SCOPE` | `"prompt:write"` | Scope the token must have |
 
 The verified token claims go through `SsoAuthenticationBackend`, the code
