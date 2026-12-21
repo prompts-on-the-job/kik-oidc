@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/prompts-on-the-job/kik-oidc/compare/v0.5.1...v0.6.0) (2026-12-21)
+
+
+### Features
+
+* authenticate API requests with a bearer token ([#26](https://github.com/prompts-on-the-job/kik-oidc/issues/26)) ([5c6a840](https://github.com/prompts-on-the-job/kik-oidc/commit/5c6a840a64e7b947d6163dbfc231e111d67beb72))
+
 ## [0.5.1](https://github.com/prompts-on-the-job/kik-oidc/compare/v0.5.0...v0.5.1) (2026-12-19)
 
 
