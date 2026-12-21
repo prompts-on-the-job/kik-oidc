@@ -5,6 +5,7 @@ import os
 # kik_os reads this while importing settings and configures its middleware then.
 os.environ["KIK_TENANCY"] = "single"
 os.environ["KIK_TEST_SQLITE"] = "1"
+os.environ.setdefault("KIK_SECRET_KEY", "kik-oidc-test-only")
 
 from kik_os.project.settings import *
 

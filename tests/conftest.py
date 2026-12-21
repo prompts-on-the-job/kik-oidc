@@ -1,3 +1,4 @@
+import time
 from datetime import timedelta
 from unittest.mock import patch
 
@@ -6,8 +7,11 @@ from django.contrib.auth import get_user_model
 from django.http import HttpResponse
 from django.urls import reverse
 from django.utils import timezone
-from kik_os.people.models import Hub
+from joserfc import jwt
+from joserfc.jwk import KeySet, RSAKey
+from kik_os.people.models import Hub, Membership
 
+from kik_oidc import bearer, oauth
 from kik_oidc.models import OidcCredential
 
 User = get_user_model()
@@ -72,3 +76,83 @@ def expire_credential(**fields):
     OidcCredential.objects.update(
         expires_at=timezone.now() - timedelta(minutes=1), **fields
     )
+
+
+def waiting_user(hub, email="p@example.org", role=None, **fields):
+    """An account as Kik-OS's Admin app creates it for someone who has not
+    signed in yet: username and email set to the address, an unusable
+    password and an accepted membership."""
+    user = User(username=email, email=email, **fields)
+    user.set_unusable_password()
+    user.save()
+    Membership.objects.create(
+        user=user,
+        hub=hub,
+        role=role or Membership.ROLE_MEMBER,
+        state=Membership.STATE_ACCEPTED,
+    )
+    return user
+
+
+class FakeApiProvider:
+    """The provider as an API sees it: discovery metadata with a ``jwks_uri``
+    and a key set, plus a local RSA key that signs access tokens."""
+
+    def __init__(self):
+        self.key = RSAKey.generate_key(2048, parameters={"kid": "key-1"})
+        self._cached = None
+        self.fetch_jwk_set = None
+
+    def metadata(self):
+        return {
+            "issuer": ISSUER,
+            "jwks_uri": ISSUER + "/certs",
+        }
+
+    def jwks(self, force=False):
+        """Like Authlib's ``fetch_jwk_set``: the key set fetched first, until
+        a forced fetch gets the one the provider publishes now."""
+        if force or self._cached is None:
+            self._cached = KeySet([self.key]).as_dict(private=False)
+        return self._cached
+
+    def rotate(self, kid="key-2"):
+        """Sign with, and publish only, a new key."""
+        self.key = RSAKey.generate_key(2048, parameters={"kid": kid})
+
+    def claims(self, **claims):
+        now = int(time.time())
+        return {
+            **CLAIMS,
+            "iss": ISSUER,
+            "aud": ["prompt-gallery-api", "potj-web-api"],
+            "scope": "openid email profile prompt:write",
+            "typ": "Bearer",
+            "iat": now,
+            "exp": now + 300,
+            **claims,
+        }
+
+    def token(self, key=None, header=None, **claims):
+        """An access token with the default claims, updated with *claims*;
+        a claim given as ``None`` is left out."""
+        key = key or self.key
+        payload = {k: v for k, v in self.claims(**claims).items() if v is not None}
+        return jwt.encode(
+            {"alg": "RS256", "kid": key.kid, **(header or {})}, payload, key
+        )
+
+
+@pytest.fixture
+def api_provider():
+    """A fake provider for bearer tokens. ``fetch_jwk_set`` is a mock, so tests
+    can see when the key set is (re)fetched."""
+    provider = FakeApiProvider()
+    client = oauth.create_client("oidc")
+    with (
+        patch.object(client, "load_server_metadata", side_effect=provider.metadata),
+        patch.object(client, "fetch_jwk_set", side_effect=provider.jwks) as fetch,
+        patch.object(bearer, "_last_refetch", 0.0),
+    ):
+        provider.fetch_jwk_set = fetch
+        yield provider
