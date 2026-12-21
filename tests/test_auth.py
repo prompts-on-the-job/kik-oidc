@@ -9,7 +9,7 @@ from kik_os.people.models import Hub, Membership
 from kik_oidc.auth import SsoAuthenticationBackend
 from kik_oidc.models import OidcCredential, SsoProfile
 
-from .conftest import CLAIMS, ISSUER, login, logout
+from .conftest import CLAIMS, ISSUER, login, logout, waiting_user
 
 User = get_user_model()
 
@@ -133,22 +133,6 @@ def test_pending_membership_is_rejected_and_role_preserved(client, hub):
     assert login(client).status_code == 302
     membership.refresh_from_db()
     assert membership.role == membership.ROLE_ADMIN
-
-
-def waiting_user(hub, email="p@example.org", role=None, **fields):
-    """An account as Kik-OS's Admin app creates it for someone who has not
-    signed in yet: username and email set to the address, an unusable
-    password and an accepted membership."""
-    user = User(username=email, email=email, **fields)
-    user.set_unusable_password()
-    user.save()
-    Membership.objects.create(
-        user=user,
-        hub=hub,
-        role=role or Membership.ROLE_MEMBER,
-        state=Membership.STATE_ACCEPTED,
-    )
-    return user
 
 
 @pytest.mark.parametrize("verified", [True, "true"])

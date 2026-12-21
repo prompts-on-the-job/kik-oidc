@@ -284,6 +284,74 @@ handles the session on its next request.
 Use a scheduled call to `kik_oidc.sessions.cleanup()` if you want to remove
 credentials associated with expired Django sessions.
 
+## Authenticating API requests with bearer tokens
+
+An API client acting for a user, such as an MCP server, can send that
+user's access token from the same provider as
+`Authorization: Bearer <token>`. `kik_oidc.bearer.authenticate(request)`
+returns the `(user, hub)` the token belongs to:
+
+```python
+from django.http import JsonResponse
+
+from kik_oidc.bearer import Forbidden, Unauthorized, authenticate
+
+
+def create_prompt(request):
+    try:
+        user, hub = authenticate(request)
+    except (Unauthorized, Forbidden) as exc:
+        response = JsonResponse({"message": str(exc)}, status=exc.status_code)
+        if isinstance(exc, Unauthorized):
+            response["WWW-Authenticate"] = 'Bearer error="invalid_token"'
+        return response
+    ...
+```
+
+The token must be a JWT signed with an asymmetric key from the provider's
+key set (`jwks_uri` in the `oidc` client's discovery metadata), and have:
+
+- `iss` equal to the provider's issuer, a `sub` and an unexpired `exp`,
+- an `aud` (a string or a list) that contains `OIDC_API_AUDIENCE`,
+- a space-separated `scope` that contains `OIDC_API_SCOPE`, and
+- no `typ` claim, or `typ` `Bearer`, so ID and refresh tokens are refused.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `OIDC_API_AUDIENCE` | required | Audience the token must have |
+| `OIDC_API_SCOPE` | `"prompt:write"` | Scope the token must have |
+
+`OIDC_API_AUDIENCE` has no default: unset or empty, every request raises
+`ImproperlyConfigured`, so a forgotten setting cannot go unnoticed.
+
+The verified token claims go through `SsoAuthenticationBackend`, the code
+path of a web sign-in: the first request of someone who never visited the
+site creates their user, SSO identity and membership, or links their
+waiting account, and later requests update their profile claims. The
+access token therefore needs the [provider claims](#provider-claims),
+`organization` included; configure the provider to add them to access
+tokens, not only to UserInfo. No Django session is created and nobody is
+logged in.
+
+`authenticate` raises `Unauthorized` (`status_code` 401) when there is no
+valid token: a missing or malformed header, a bad signature, an expired
+token or a wrong `iss` or `aud`; its `error` is `invalid_token`. It raises
+`Forbidden` (`status_code` 403, a subclass of Django's `PermissionDenied`)
+for a valid token that grants no access: `error` is `insufficient_scope`
+when the scope is missing, and `None` when the user or organization is
+refused (an inactive user, a missing membership, an invalid organization,
+or one without a usable hub, with message `organization not yet
+available`). The `str()` of both is a short, plain message that is safe to
+return to the client and never contains the token. A refusal stores
+nothing. Any other error, such as a failure to fetch the provider's metadata
+or key set, is not caught.
+
+When a token names an unknown key id, the key set is fetched again once, so
+key rotation works without a restart. Such refetches happen at most once a
+minute per process. The token is wrapped in `kik_oidc.bearer.Secret` as soon
+as it is read, so it does not appear in tracebacks or error reports, and it
+is never logged; refusals log the token's `sub`.
+
 ## Development
 
 Run the test suite and linter with:
